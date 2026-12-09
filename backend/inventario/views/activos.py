@@ -14,7 +14,7 @@ from ..forms import (
     ActivoForm,
 )
 from ..models import (
-    Activo, SoftwareInstalado,
+    ESTADOS, Activo, SoftwareInstalado, tipos_disponibles, variantes_de_tipo,
 )
 
 from ..software_sync import refrescar_activo, software_guardado, ultimo_reporte
@@ -35,7 +35,7 @@ def lista_activos(request):
     q = request.GET.get("q", "").strip()
 
     if tipo:
-        qs = qs.filter(tipo_dispositivo=tipo)
+        qs = qs.filter(tipo_dispositivo__in=variantes_de_tipo(tipo))
     if estado:
         qs = qs.filter(estado=estado)
     if q:
@@ -46,7 +46,6 @@ def lista_activos(request):
             | Q(imei__icontains=q)
         )
 
-    from ..models import ESTADOS, TIPOS
     stats = Activo.objects.aggregate(
         total=Count("pk"),
         asignados=Count(Case(When(estado="asignado", then=Value(1)), output_field=IntegerField())),
@@ -61,7 +60,7 @@ def lista_activos(request):
     ctx = {
         "activos": page_obj.object_list,
         "page_obj": page_obj,
-        "tipos": TIPOS,
+        "tipos": tipos_disponibles(),
         "estados": ESTADOS,
         "filtro_tipo": tipo,
         "filtro_estado": estado,

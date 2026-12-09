@@ -15,6 +15,8 @@ from ..forms import (
 )
 from ..models import (
     CatalogoModelo,
+    tipos_disponibles,
+    variantes_de_tipo,
 )
 
 from accounts.permisos import requiere_permiso
@@ -48,20 +50,19 @@ def catalogo_json(request):
 
 @requiere_permiso("inventario", "lectura")
 def lista_catalogo(request):
-    from ..models import TIPOS
     qs = CatalogoModelo.objects.all()
 
     tipo = request.GET.get("tipo", "")
     q = request.GET.get("q", "").strip()
 
     if tipo:
-        qs = qs.filter(tipo_dispositivo=tipo)
+        qs = qs.filter(tipo_dispositivo__in=variantes_de_tipo(tipo))
     if q:
         qs = qs.filter(
             Q(marca__icontains=q) | Q(modelo__icontains=q)
         )
 
-    ctx = {"catalogo": qs, "tipos": TIPOS, "filtro_tipo": tipo, "filtro_q": q}
+    ctx = {"catalogo": qs, "tipos": tipos_disponibles(), "filtro_tipo": tipo, "filtro_q": q}
     return render(request, "inventario/catalogo_lista.html", ctx)
 
 
@@ -78,7 +79,7 @@ def crear_catalogo(request):
     else:
         form = CatalogoModeloForm()
 
-    return render(request, "inventario/form.html", {"form": form, "titulo": "Nuevo Modelo de Catálogo"})
+    return render(request, "inventario/catalogo_form.html", {"form": form, "titulo": "Nuevo Modelo de Catálogo"})
 
 
 @requiere_permiso("inventario", "escritura")
@@ -95,4 +96,4 @@ def editar_catalogo(request, pk):
     else:
         form = CatalogoModeloForm(instance=obj)
 
-    return render(request, "inventario/form.html", {"form": form, "titulo": "Editar Modelo de Catálogo"})
+    return render(request, "inventario/catalogo_form.html", {"form": form, "titulo": "Editar Modelo de Catálogo"})
