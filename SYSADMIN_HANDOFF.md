@@ -1,5 +1,6 @@
 # SysAdmin · HANDOFF DOCUMENT
-> Documento actualizado: 2026-12-09 · **v1.15** · 1063 tests OK · **desplegado en producción el 2026-12-09** (`088fce7`)
+> Documento actualizado: 2026-12-09 · **v1.15.1** · 1078 tests OK · **desplegado en producción el 2026-12-09** (`429d9b4`)
+> **v1.15.1** (2026-12-09, PR #8): la importación por Excel resuelve los tipos de dispositivo como los formularios y avisa de los nuevos. Detalle en «CHANGELOG DE PRODUCCIÓN» → 2026-12-09 · v1.15.1.
 > **v1.15** (2026-12-09, PR #7): tipos de dispositivo nuevos desde el desplegable del catálogo. Detalle en «CHANGELOG DE PRODUCCIÓN» → 2026-12-09.
 > v1.14 (módulo de Configuración) salió el 2026-11-05 con el cron de §7c y el parche `8a88b46`, que descubre todos los modelos con `FileField` en `limpiar_historial` y falla cerrado ante errores de BD, más la restauración de `media/` desde el snapshot `b3f81371` de `restic`.
 > **v1.14.1** (2026-11-10, dos rondas el mismo día: `ddbaa36` y `0fe6f5f`) cierra las dos secuelas de aquello: el barrido de `media` **informa en vez de borrar** —había 7 actas firmadas reales sin fila que las referenciara— y la suite deja de escribir en el `media` de la instalación donde corre. Detalle en «MÓDULO DE CONFIGURACIÓN» → «Auditoría del 2026-11-10».
@@ -7,6 +8,39 @@
 ---
 
 ## CHANGELOG DE PRODUCCIÓN
+
+### 2026-12-09 · v1.15.1 · Tipos de dispositivo en la importación por Excel
+
+**Qué cambió.** La importación de activos (`inventario/views/excel.py`) ya no compara el tipo
+solo contra las etiquetas de los 5 fijos: pasa por `inventario.forms.ResolutorTipos`, la misma
+regla de `resolver_tipo` (sin mayúsculas ni tildes, contra fijos + tipos en uso). Se crea uno por
+archivo: lee los tipos una vez y recuerda los nuevos, así «impresora» e «IMPRESORA» del mismo
+Excel dan un solo tipo. `resolver_tipo` delega en él. Sin migraciones.
+
+**Causa raíz.** `_normalizar_valor` usaba `TIPOS_VALIDOS` (etiqueta fija en minúscula → clave):
+«Portatil» sin tilde, «DIADEMA» o cualquier tipo creado en el catálogo se guardaban tal cual
+venían y abrían un tipo aparte.
+
+**Vista previa.** Muestra el nombre visible del tipo, la insignia «tipo nuevo» en las filas que
+lo crean (todas, no solo la primera: si la primera es duplicada, la siguiente quedaría sin aviso)
+y un aviso ámbar con la lista («Se crearán 2 tipos nuevos: …»), tomada solo de filas `ok`. Un
+tipo de más de 50 caracteres es la fila `error_tipo_largo`: antes llegaba a `Activo.objects.create`
+y en PostgreSQL lanzaba `DataError`, que el `except` no atrapa (500). La hoja «Instrucciones» de
+la plantilla ya no exige los 5 tipos fijos.
+
+**Incidente del día.** Se empujaron por error a `master` dos commits a medias (`18a4d69`,
+`94090e2`) y el CI quedó rojo; `master` se devolvió a `3d9ccdc` con `--force-with-lease` y el
+trabajo entró por el PR #8.
+
+**Despliegue.** Respaldo en `backups/pre-tipos-excel-20261209-1008/` (`db.dump` validado: 47
+tablas). Suite dentro del contenedor: 1078 OK (skipped=2). Humo con la vista previa sobre la base
+real sin confirmar: «DIADEMA» → «Diadema» existente, «Portatil» → `portatil`, solo «Impresora
+prueba» como nuevo; ningún activo creado.
+
+**Pendiente.** Soporte (`choices=TIPOS`, pide migración) y Reportes siguen con la lista fija.
+Aplazados de la revisión: `resolver_tipo("")` hace 2 consultas por envío de formulario (antes 0);
+confirmar la importación no atrapa `DataError`, así que marca o modelo de más de 100 caracteres o
+serial de más de 150 siguen dando 500 en PostgreSQL.
 
 ### 2026-12-09 · v1.15 · Tipos de dispositivo nuevos desde el catálogo
 
