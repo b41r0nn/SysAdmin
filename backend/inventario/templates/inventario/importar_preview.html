@@ -80,6 +80,15 @@
         </div>
       </div>
 
+      {% if resumen.tipos_nuevos %}
+      <div class="alert text-bg-warning d-flex align-items-start gap-2 mb-4" role="status">
+        <i class="bi bi-tag mt-1" aria-hidden="true"></i>
+        <div>
+          {% with n=resumen.tipos_nuevos|length %}Se crear{{ n|pluralize:"á,án" }} {{ n }} tipo{{ n|pluralize }} nuevo{{ n|pluralize }}: {{ resumen.tipos_nuevos|join:", " }}. Revisa que est{{ n|pluralize:"é,én" }} bien escrito{{ n|pluralize }} antes de confirmar.{% endwith %}
+        </div>
+      </div>
+      {% endif %}
+
       <div class="table-responsive mb-4">
         <table class="table table-hover align-middle mb-0">
           <thead>
@@ -94,7 +103,12 @@
           <tbody>
             {% for fila in filas %}
             <tr>
-              <td>{{ fila.preview.tipo|default:"—" }}</td>
+              <td>
+                {{ fila.preview.tipo|default:"—" }}
+                {% if fila.estado == "ok" and fila.tipo_nuevo %}
+                  <span class="badge text-bg-warning ms-1">tipo nuevo</span>
+                {% endif %}
+              </td>
               <td>{{ fila.preview.marca|default:"—" }}</td>
               <td>{{ fila.preview.modelo|default:"—" }}</td>
               <td>{{ fila.preview.serial|default:"—" }}</td>
@@ -105,6 +119,8 @@
                   <span class="badge bg-warning text-dark">Ya existe — se omite</span>
                 {% elif fila.estado == "error_falta_serial" %}
                   <span class="badge bg-danger">Error: falta serial</span>
+                {% elif fila.estado == "error_tipo_largo" %}
+                  <span class="badge bg-danger">Error: tipo de más de 50 caracteres</span>
                 {% else %}
                   <span class="badge bg-danger">Error: falta tipo</span>
                 {% endif %}
