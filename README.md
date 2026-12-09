@@ -590,6 +590,17 @@ BD: PostgreSQL 15 en contenedor
 
 ## 📅 Changelog
 
+### 2026-12-09 — v1.15 · Tipos de dispositivo nuevos desde el catálogo (en producción desde el 2026-12-09)
+
+**En «Nuevo/Editar modelo de catálogo» el desplegable de tipo termina en «+ Crear tipo nuevo…»**: al elegirla aparece la casilla para escribirlo, y el tipo creado sale después en el formulario de activo y en los filtros de activos y de catálogo.
+
+- **Por qué antes no se podía.** El campo para escribir un tipo nuevo existía desde septiembre, pero la pantalla del catálogo reutilizaba la plantilla del activo, que nunca lo pintaba (tampoco las especificaciones). Ahora el catálogo tiene su propia pantalla.
+- **Sin duplicados.** Lo escrito se compara sin mayúsculas ni tildes contra los tipos que ya existen: «impresora» usa «Impresora», «Portatil» usa «Portátil». «UPS» se guarda tal cual. Al filtrar por un tipo salen también los registros guardados con otra escritura del mismo nombre.
+- **Los formularios arrancan en blanco** y no aceptan un tipo que no esté en la lista.
+- **Sigue con la lista fija** (seguimiento): la importación por Excel, Soporte y Reportes.
+
+**Pruebas**: 1063 OK (41 nuevas; 6 omitidas en Windows, 2 en el contenedor de producción, ninguna en `test-postgres`).
+
 ### 2026-11-10 — v1.14.1 · La limpieza de archivos ya no borra lo que no puede juzgar (en producción desde el 2026-11-10)
 
 Secuela del incidente del 1-nov, en el que la limpieza semanal borró archivos que **sí** estaban en uso (arreglado el 5-nov) y se restauraron desde respaldo.

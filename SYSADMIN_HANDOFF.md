@@ -1,11 +1,60 @@
 # SysAdmin · HANDOFF DOCUMENT
-> Documento actualizado: 2026-11-10 · **v1.14.1** · 1022 tests OK · **desplegado en producción el 2026-11-10** (`0fe6f5f`)
+> Documento actualizado: 2026-12-09 · **v1.15** · 1063 tests OK · **desplegado en producción el 2026-12-09** (`088fce7`)
+> **v1.15** (2026-12-09, PR #7): tipos de dispositivo nuevos desde el desplegable del catálogo. Detalle en «CHANGELOG DE PRODUCCIÓN» → 2026-12-09.
 > v1.14 (módulo de Configuración) salió el 2026-11-05 con el cron de §7c y el parche `8a88b46`, que descubre todos los modelos con `FileField` en `limpiar_historial` y falla cerrado ante errores de BD, más la restauración de `media/` desde el snapshot `b3f81371` de `restic`.
 > **v1.14.1** (2026-11-10, dos rondas el mismo día: `ddbaa36` y `0fe6f5f`) cierra las dos secuelas de aquello: el barrido de `media` **informa en vez de borrar** —había 7 actas firmadas reales sin fila que las referenciara— y la suite deja de escribir en el `media` de la instalación donde corre. Detalle en «MÓDULO DE CONFIGURACIÓN» → «Auditoría del 2026-11-10».
 
 ---
 
 ## CHANGELOG DE PRODUCCIÓN
+
+### 2026-12-09 · v1.15 · Tipos de dispositivo nuevos desde el catálogo
+
+**Qué cambió.** En «Nuevo/Editar modelo de catálogo» el desplegable de tipo termina en
+**«+ Crear tipo nuevo…»**; al elegirla aparece la casilla `nuevo_tipo`
+(`static/js/tipo_dispositivo.js` la muestra, la oculta y la vacía; sin JS queda visible y
+manda). El tipo creado sale después en el formulario de activo y en los filtros de activos y
+de catálogo. Sin migraciones ni cambios de permisos.
+
+**Causa raíz de que no se pudiera.** `_NuevoTipoMixin` y el campo `nuevo_tipo` existen desde
+`1b57b6b` (2026-09-15), pero `crear_catalogo` y `editar_catalogo` renderizaban
+`inventario/form.html`, la plantilla **del activo**, que pinta sus campos uno por uno por
+nombre: `nuevo_tipo` y `especificaciones_json` nunca aparecían. Ahora el catálogo tiene
+`inventario/catalogo_form.html`. Además, el desplegable del catálogo solo listaba los 5 tipos
+fijos y los filtros pasaban `TIPOS` a la plantilla, así que un tipo creado no se volvía a ver.
+
+**Piezas** (regla en `AGENTS.md` → «Tipos de dispositivo»):
+
+| Pieza | Qué hace |
+| --- | --- |
+| `models.tipos_disponibles()` | Única lista: fijos de `TIPOS` + los ya usados en catálogo y activos, deduplicados por `clave_tipo` (sin mayúsculas, tildes ni espacios repetidos) |
+| `models.variantes_de_tipo(valor)` | Los filtros usan `tipo_dispositivo__in=`: filtrar «Impresora» trae también lo guardado como «impresora» |
+| `forms.resolver_tipo(texto)` | Reusa el existente («Portatil» → `portatil`); si es nuevo, respeta lo escrito («UPS») y solo pone mayúscula inicial si venía todo en minúscula |
+| `forms.OPCION_NUEVO_TIPO` | Centinela `__nuevo__`; `clean()` garantiza que nunca se guarda |
+| Ambos formularios | Arrancan con opción vacía y rechazan un tipo fuera de la lista (`strip=False` para que `"celular "` no pase recortado) |
+
+**Tipos que ya había en producción** y que desde hoy salen en el desplegable del catálogo
+(antes solo en el de activo): Diadema, Mouse, Teclado y Mouse, Telefono IP.
+
+**Seguimiento (fuera de alcance):** la importación por Excel (`views/excel.py`) no pasa por
+`resolver_tipo`; Soporte (`soporte/models.py` con `choices=TIPOS`, cambiarlo exige migración) y
+Reportes (`reports/views.py`, `reports/datos.py`) siguen con la lista fija. El icono por tipo de
+`partials/tabla.html` cae al genérico para los tipos creados.
+
+**Despliegue (2026-12-09, `088fce7`).**
+
+| Qué | Dato |
+| --- | --- |
+| Lo que había | `0fe6f5f` (verificado por `md5sum` antes de desplegar) |
+| Cambios | 7 archivos bajo `backend/`; nada en `deploy/`, `nginx/`, dependencias ni migraciones; sin renombres ni borrados |
+| Respaldo previo | `backups/2026-12-09-0854/db.dump` (206 742 bytes, 47 tablas con datos según `pg_restore -l`) + `code.tgz` |
+| Paquete | `git archive` con LF, 529 archivos, 0 CR en `entrypoint.sh`; `chmod +x` tras extraer |
+| Verificación | `healthy`; login 200; `tipo_dispositivo.js` servido por nginx (200); humo con el test client: nuevo y editar catálogo, listados y activo nuevo en 200, con la casilla, las especificaciones y la opción nueva |
+| Suite | CI del PR #7: los 4 jobs en verde (`test` 1063 OK, 2 omitidas; `test-postgres` 1063 OK). Dentro del contenedor de producción, todas las apps: **1063 OK (2 omitidas)**, 0 archivos nuevos en `media` |
+
+**Trampa nueva del despliegue.** `tar czf` del código para el respaldo falla con
+*Permission denied* en `nginx/certs/server.key` (es de root): excluir `nginx/certs`, que no
+viaja con el despliegue.
 
 ### 2026-09-29 · Inventario de software por activo + cron diario
 
