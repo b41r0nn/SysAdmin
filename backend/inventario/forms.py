@@ -69,7 +69,10 @@ class ResolutorTipos:
 
 
 def resolver_tipo(texto):
-    """Resuelve un solo tipo escrito por el usuario (ver `ResolutorTipos`)."""
+    """Resuelve un solo tipo escrito por el usuario (ver `ResolutorTipos`).
+    Sin texto no hay nada que buscar: sale sin consultar la base."""
+    if texto is None or not str(texto).strip():
+        return ""
     return ResolutorTipos().resolver(texto)[0]
 
 

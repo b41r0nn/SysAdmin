@@ -6,7 +6,9 @@ from django.db.models import Count
 from django.db.models.functions import TruncMonth
 from django.utils import timezone
 
-from inventario.models import Activo, Movimiento, TIPOS, ESTADOS
+from inventario.models import (
+    Activo, Movimiento, TIPOS, ESTADOS, _valores_guardados, _ver_tipo, clave_tipo,
+)
 from usuarios.models import Usuario
 
 
@@ -96,6 +98,56 @@ def _months_between(start_date, end_date):
     if end_date.day < start_date.day:
         months -= 1
     return max(months, 0)
+
+
+# Estado del activo -> columna del resumen por tipo.
+_COLUMNAS_ESTADO = {
+    "disponible": "disponibles",
+    "asignado": "asignados",
+    "en_mantenimiento": "mantenimiento",
+    "en_reparacion": "reparacion",
+    "dado_de_baja": "baja",
+}
+
+
+def valores_de_tipos(solicitados):
+    """Valores guardados a filtrar para los tipos pedidos: cada uno con sus
+    variantes de escritura («Diadema» y «DIADEMA»). Misma regla que
+    `variantes_de_tipo`, pero leyendo la base una sola vez."""
+    claves = {clave_tipo(c) for tipo in solicitados for c in (tipo, _ver_tipo(tipo))}
+    guardados = sorted(_valores_guardados())
+    return list(dict.fromkeys(
+        [*solicitados, *(v for v in guardados if clave_tipo(v) in claves)]
+    ))
+
+
+def resumen_por_tipo(activos_qs, tipos):
+    """Una fila por tipo de `tipos` ([(valor, etiqueta)]) con el total y el
+    conteo por estado de `activos_qs`. Agrupa en una sola consulta y suma las
+    variantes de escritura por su clave."""
+    filas = [
+        {"label": etiqueta, "total": 0, **dict.fromkeys(_COLUMNAS_ESTADO.values(), 0)}
+        for _, etiqueta in tipos
+    ]
+    por_clave = {}
+    for fila, (valor, etiqueta) in zip(filas, tipos, strict=True):
+        por_clave.setdefault(clave_tipo(valor), fila)
+        por_clave.setdefault(clave_tipo(etiqueta), fila)
+    # order_by() vacío: el orden del queryset entraría en el GROUP BY.
+    conteos = (
+        activos_qs.order_by().prefetch_related(None)
+        .values("tipo_dispositivo", "estado").annotate(n=Count("id"))
+    )
+    for conteo in conteos:
+        tipo = conteo["tipo_dispositivo"]
+        fila = por_clave.get(clave_tipo(tipo)) or por_clave.get(clave_tipo(_ver_tipo(tipo)))
+        if fila is None:
+            continue
+        fila["total"] += conteo["n"]
+        columna = _COLUMNAS_ESTADO.get(conteo["estado"])
+        if columna:
+            fila[columna] += conteo["n"]
+    return filas
 
 
 def _build_activos_resumen():

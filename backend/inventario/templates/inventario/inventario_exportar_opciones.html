@@ -59,36 +59,14 @@
                 <label class="form-check-label" for="tipo-todos">Todos los dispositivos</label>
               </div>
             </div>
+            {% for valor, etiqueta in tipos %}
             <div class="col-12 col-md-4 col-lg-3">
               <div class="form-check">
-                <input class="form-check-input tipo-check" type="checkbox" name="tipos" value="escritorio" id="tipo-escritorio">
-                <label class="form-check-label" for="tipo-escritorio">Computador de escritorio</label>
+                <input class="form-check-input tipo-check" type="checkbox" name="tipos" value="{{ valor }}" id="tipo-{{ forloop.counter }}">
+                <label class="form-check-label" for="tipo-{{ forloop.counter }}">{{ etiqueta }}</label>
               </div>
             </div>
-            <div class="col-12 col-md-4 col-lg-3">
-              <div class="form-check">
-                <input class="form-check-input tipo-check" type="checkbox" name="tipos" value="portatil" id="tipo-portatil">
-                <label class="form-check-label" for="tipo-portatil">Portátil</label>
-              </div>
-            </div>
-            <div class="col-12 col-md-4 col-lg-3">
-              <div class="form-check">
-                <input class="form-check-input tipo-check" type="checkbox" name="tipos" value="celular" id="tipo-celular">
-                <label class="form-check-label" for="tipo-celular">Celular</label>
-              </div>
-            </div>
-            <div class="col-12 col-md-4 col-lg-3">
-              <div class="form-check">
-                <input class="form-check-input tipo-check" type="checkbox" name="tipos" value="telefono_fijo" id="tipo-telefono">
-                <label class="form-check-label" for="tipo-telefono">Teléfono fijo</label>
-              </div>
-            </div>
-            <div class="col-12 col-md-4 col-lg-3">
-              <div class="form-check">
-                <input class="form-check-input tipo-check" type="checkbox" name="tipos" value="monitor" id="tipo-monitor">
-                <label class="form-check-label" for="tipo-monitor">Monitor</label>
-              </div>
-            </div>
+            {% endfor %}
           </div>
         </fieldset>
 

@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.db import models
 
-from inventario.models import TIPOS
+from inventario.models import _ver_tipo
 
 
 ESTADOS_TICKET = [
@@ -39,8 +39,10 @@ class Ticket(models.Model):
                                         verbose_name="Área o departamento")
     contacto_solicitante = models.CharField(max_length=150, blank=True, default="",
                                             verbose_name="Correo o extensión de contacto")
+    # Sin choices: los tipos se crean desde el catálogo o el Excel (v1.15) y el
+    # formulario público valida contra tipos_disponibles().
     tipo_dispositivo = models.CharField(
-        max_length=50, blank=True, default="", choices=TIPOS,
+        max_length=50, blank=True, default="",
         verbose_name="Tipo de dispositivo",
     )
     numero_serie_etiqueta = models.CharField(
@@ -74,3 +76,7 @@ class Ticket(models.Model):
 
     def __str__(self):
         return f"#{self.pk} · {self.asunto}"
+
+    def get_tipo_dispositivo_display(self):
+        """Nombre legible del tipo (el campo ya no tiene choices)."""
+        return _ver_tipo(self.tipo_dispositivo)
