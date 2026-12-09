@@ -13,8 +13,9 @@ from django.shortcuts import redirect, render
 import openpyxl
 
 
+from ..forms import ResolutorTipos
 from ..models import (
-    Activo, TIPOS, ESTADOS,
+    Activo, ESTADOS, _ver_tipo,
 )
 
 from accounts.permisos import requiere_permiso
@@ -184,8 +185,8 @@ CAMPOS_IMPORTABLES = {
     if LABEL_TO_CAMPO[k][0] not in ("asignado_a", "documento_usuario", "area_usuario", "fecha_asignacion", "fecha_creacion", "ultima_actualizacion")
 }
 
-# Valores válidos para choices (case-insensitive)
-TIPOS_VALIDOS = {v.lower(): k for k, v in TIPOS}
+# Valores válidos para choices (case-insensitive). El tipo de dispositivo no va
+# aquí: lo resuelve `ResolutorTipos`, igual que los formularios.
 ESTADOS_VALIDOS = {v.lower(): k for k, v in ESTADOS}
 
 
@@ -233,8 +234,6 @@ def _normalizar_valor(label, valor):
         return ""
     valor = str(valor).strip()
     campo = LABEL_TO_CAMPO.get(label, ("", None))[0]
-    if campo == "tipo_dispositivo":
-        return TIPOS_VALIDOS.get(valor.lower(), valor)
     if campo == "estado":
         return ESTADOS_VALIDOS.get(valor.lower(), valor)
     if campo in ("garantia_extendida", "en_garantia"):
@@ -263,6 +262,20 @@ def _normalizar_valor(label, valor):
     return valor
 
 
+LARGO_MAX_TIPO = Activo._meta.get_field("tipo_dispositivo").max_length
+
+
+def _tipos_nuevos(filas):
+    """Tipos que la importación va a crear: los nuevos de las filas que se
+    importan, sin repetir y en el orden en que aparecen."""
+    vistos = []
+    for fila in filas:
+        tipo = fila["datos"].get("tipo_dispositivo")
+        if fila["estado"] == "ok" and fila["tipo_nuevo"] and tipo not in vistos:
+            vistos.append(tipo)
+    return vistos
+
+
 def _parsear_excel_activos(archivo):
     """Lee la primera hoja de un .xlsx y retorna (filas, advertencias)."""
     wb = openpyxl.load_workbook(archivo, read_only=True, data_only=True)
@@ -279,6 +292,9 @@ def _parsear_excel_activos(archivo):
     if "Serial" not in header_map.values():
         advertencias.append('No se encontró la columna "Serial" — es obligatoria para importar.')
 
+    # Un resolutor por archivo: reusa los tipos existentes y, si el archivo trae
+    # el mismo tipo nuevo escrito de varias formas, lo crea una sola vez.
+    resolutor = ResolutorTipos()
     filas = []
     for row in ws.iter_rows(min_row=2, values_only=True):
         registro = {}
@@ -298,13 +314,17 @@ def _parsear_excel_activos(archivo):
             continue
 
         serial = registro.get("serial", "")
-        tipo = registro.get("tipo_dispositivo", "")
+        tipo, tipo_nuevo = resolutor.resolver(registro.get("tipo_dispositivo"))
+        if tipo:
+            registro["tipo_dispositivo"] = tipo
         if not serial:
             estado = "error_falta_serial"
         elif Activo.objects.filter(serial=serial).exists():
             estado = "duplicado"
         elif not tipo:
             estado = "error_falta_tipo"
+        elif len(tipo) > LARGO_MAX_TIPO:
+            estado = "error_tipo_largo"
         else:
             estado = "ok"
 
@@ -312,8 +332,9 @@ def _parsear_excel_activos(archivo):
         filas.append({
             "datos": registro,
             "estado": estado,
+            "tipo_nuevo": tipo_nuevo,
             "preview": {
-                "tipo": tipo,
+                "tipo": _ver_tipo(tipo),
                 "marca": registro.get("marca", ""),
                 "modelo": registro.get("modelo", ""),
                 "serial": serial,
@@ -352,6 +373,7 @@ def importar_activos(request):
             "duplicados": sum(1 for f in filas if f["estado"] == "duplicado"),
             "errores": sum(1 for f in filas if f["estado"].startswith("error")),
             "total": len(filas),
+            "tipos_nuevos": _tipos_nuevos(filas),
         }
         return render(request, "inventario/importar_preview.html", {
             "filas": filas,
@@ -575,8 +597,9 @@ def descargar_plantilla_activos(request):
         [""],
         ["CAMPOS OBLIGATORIOS:"],
         ["  - Serial: único, máximo 150 caracteres (clave para evitar duplicados)"],
-        ["  - Tipo de dispositivo: exactamente uno de:"],
-        ["      Celular, Equipo Escritorio, Portátil, Teléfono Fijo, Monitor"],
+        ["  - Tipo de dispositivo: uno de los existentes (Celular, Equipo Escritorio, Portátil, Teléfono Fijo, Monitor"],
+        ["      o los creados en el catálogo) o uno nuevo. Se reconoce sin importar mayúsculas ni tildes;"],
+        ["      los tipos nuevos se avisan en la vista previa antes de importar."],
         ["  - Estado: exactamente uno de:"],
         ["      Disponible, Asignado, En mantenimiento, En reparación, Dado de baja"],
         [""],

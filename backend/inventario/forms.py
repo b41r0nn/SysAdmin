@@ -37,21 +37,40 @@ CAMPOS_COMUNES = [
 ALL_SPECIFIC = CAMPOS_CELULAR + CAMPOS_PC + CAMPOS_TELEFONO + CAMPOS_MONITOR
 
 
+class ResolutorTipos:
+    """Resuelve tipos escritos a mano contra los existentes, con una sola
+    lectura de la base.
+
+    Si el texto coincide (sin mayúsculas ni tildes) con el valor o la etiqueta
+    de un tipo conocido, devuelve ese valor; si no, el texto con espacios
+    colapsados y, si venía todo en minúscula, con la primera letra en
+    mayúscula. Un tipo nuevo se recuerda, así otra escritura del mismo tipo en
+    la misma importación lo reusa en vez de crear un segundo."""
+
+    def __init__(self):
+        self._por_clave = {}
+        for valor, etiqueta in tipos_disponibles():
+            self._por_clave.setdefault(clave_tipo(valor), valor)
+            self._por_clave.setdefault(clave_tipo(etiqueta), valor)
+        self._existentes = set(self._por_clave.values())
+
+    def resolver(self, texto):
+        """Devuelve `(valor, es_nuevo)`; `es_nuevo` indica que el tipo no
+        existía en la base cuando se creó el resolutor."""
+        limpio = " ".join(str(texto).split()) if texto is not None else ""
+        if not limpio:
+            return "", False
+        clave = clave_tipo(limpio)
+        valor = self._por_clave.get(clave)
+        if valor is None:
+            valor = limpio[0].upper() + limpio[1:] if limpio == limpio.lower() else limpio
+            self._por_clave[clave] = valor
+        return valor, valor not in self._existentes
+
+
 def resolver_tipo(texto):
-    """Resuelve el tipo escrito por el usuario contra los existentes para no
-    duplicar: si coincide (sin mayúsculas ni tildes) con el valor o la etiqueta
-    de un tipo, devuelve ese valor; si no, el texto con espacios colapsados y,
-    si venía todo en minúscula, con la primera letra en mayúscula."""
-    limpio = " ".join((texto or "").split())
-    if not limpio:
-        return ""
-    clave = clave_tipo(limpio)
-    for valor, etiqueta in tipos_disponibles():
-        if clave in (clave_tipo(valor), clave_tipo(etiqueta)):
-            return valor
-    if limpio == limpio.lower():
-        return limpio[0].upper() + limpio[1:]
-    return limpio
+    """Resuelve un solo tipo escrito por el usuario (ver `ResolutorTipos`)."""
+    return ResolutorTipos().resolver(texto)[0]
 
 
 OPCION_NUEVO_TIPO = "__nuevo__"
