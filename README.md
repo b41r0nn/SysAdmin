@@ -590,6 +590,14 @@ BD: PostgreSQL 15 en contenedor
 
 ## 📅 Changelog
 
+### 2026-12-09 — v1.15.2 · Tipos de dispositivo en Soporte y Reportes (en producción desde el 2026-12-09)
+
+**Soporte y los reportes de inventario usan todos los tipos de dispositivo**, no solo los 5 fijos.
+
+- **Reportes PDF y Excel de inventario**: el resumen por categoría incluye los tipos creados (Diadema, Mouse, Cámara Web…) y suma las escrituras distintas de un mismo tipo. Las casillas para filtrar por tipo muestran todos los tipos.
+- **Reportar una falla** (formulario público): se puede elegir cualquier tipo existente; no se pueden crear tipos nuevos desde ahí.
+- **Importación por Excel**: un texto más largo de lo que admite su columna (marca, modelo, serial…) sale como error en la vista previa, con la columna y el máximo, y ya no da un error del servidor al confirmar. Las columnas «ID», «Última actualización» y las de garantía calculada se ignoran al importar.
+
 ### 2026-12-09 — v1.15.1 · Tipos de dispositivo en la importación por Excel (en producción desde el 2026-12-09)
 
 **La importación de activos por Excel reconoce los tipos igual que los formularios**: «Portatil», «portátil» o «DIADEMA» usan el tipo que ya existe, y un tipo nuevo escrito de varias formas en el mismo archivo se crea una sola vez.
@@ -597,7 +605,7 @@ BD: PostgreSQL 15 en contenedor
 - **La vista previa avisa** con la etiqueta «tipo nuevo» en cada fila que lo crea y un aviso arriba con la lista, para revisar la escritura antes de confirmar.
 - **Un tipo de más de 50 caracteres** sale como error en la vista previa (antes daba un error del servidor al confirmar).
 - **La plantilla** ya no dice que el tipo debe ser uno de los 5 fijos.
-- **Sigue con la lista fija** (seguimiento): Soporte y Reportes.
+- **Sigue con la lista fija** (seguimiento): Soporte y Reportes (resuelto en v1.15.2).
 
 ### 2026-12-09 — v1.15 · Tipos de dispositivo nuevos desde el catálogo (en producción desde el 2026-12-09)
 

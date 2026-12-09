@@ -1,6 +1,7 @@
 # SysAdmin · HANDOFF DOCUMENT
-> Documento actualizado: 2026-12-09 · **v1.15.1** · 1078 tests OK · **desplegado en producción el 2026-12-09** (`429d9b4`)
-> **v1.15.1** (2026-12-09, PR #8): la importación por Excel resuelve los tipos de dispositivo como los formularios y avisa de los nuevos. Detalle en «CHANGELOG DE PRODUCCIÓN» → 2026-12-09 · v1.15.1.
+> Documento actualizado: 2026-12-09 · **v1.15.2** · 1098 tests OK · **desplegado en producción el 2026-12-09** (`72d1823`)
+> **v1.15.2** (2026-12-09, PR #9): Soporte y los reportes de inventario usan todos los tipos de dispositivo; la importación por Excel ya no da 500 por textos largos. Detalle en «CHANGELOG DE PRODUCCIÓN» → 2026-12-09 · v1.15.2.
+> v1.15.1 (2026-12-09, PR #8): la importación por Excel resuelve los tipos de dispositivo como los formularios y avisa de los nuevos. Detalle en «CHANGELOG DE PRODUCCIÓN» → 2026-12-09 · v1.15.1.
 > **v1.15** (2026-12-09, PR #7): tipos de dispositivo nuevos desde el desplegable del catálogo. Detalle en «CHANGELOG DE PRODUCCIÓN» → 2026-12-09.
 > v1.14 (módulo de Configuración) salió el 2026-11-05 con el cron de §7c y el parche `8a88b46`, que descubre todos los modelos con `FileField` en `limpiar_historial` y falla cerrado ante errores de BD, más la restauración de `media/` desde el snapshot `b3f81371` de `restic`.
 > **v1.14.1** (2026-11-10, dos rondas el mismo día: `ddbaa36` y `0fe6f5f`) cierra las dos secuelas de aquello: el barrido de `media` **informa en vez de borrar** —había 7 actas firmadas reales sin fila que las referenciara— y la suite deja de escribir en el `media` de la instalación donde corre. Detalle en «MÓDULO DE CONFIGURACIÓN» → «Auditoría del 2026-11-10».
@@ -8,6 +9,40 @@
 ---
 
 ## CHANGELOG DE PRODUCCIÓN
+
+### 2026-12-09 · v1.15.2 · Tipos en Soporte y Reportes, campos largos en la importación
+
+**Qué cambió.**
+- **Reportes**: el resumen por tipo de `inventario_pdf` e `inventario_excel` recorría solo `TIPOS`;
+  en producción quedaban fuera 14 de 30 activos (8 Diademas, 2 «Teclado y Mouse», Mouse, Cámara
+  Web, Micrófono, Teléfono IP). Ahora usa `reports.datos.resumen_por_tipo` sobre
+  `tipos_disponibles()`: una consulta agrupada (antes 6 por tipo), variantes sumadas por
+  `clave_tipo`. El filtro usa `valores_de_tipos` y compara por clave; las casillas de
+  `inventario_exportar_opciones.html` salen de `tipos_disponibles()`.
+- **Soporte**: `Ticket.tipo_dispositivo` pierde `choices=TIPOS` (migración `soporte/0004`, sin SQL
+  en PostgreSQL) y define `get_tipo_dispositivo_display()` con `_ver_tipo`. El formulario público
+  ofrece `tipos_disponibles()` con `choices` callable y no deja crear tipos.
+- **Importación Excel**: un texto más largo que su `max_length` es la fila `error_campo_largo`
+  («Error: Marca de más de 100 caracteres»), y `DataError` al confirmar cuenta como fila con error.
+  Dejan de importarse `ID` (fijaba la clave primaria), `Última actualización` (la exclusión decía
+  `ultima_actualizacion`, nombre que no existe) y «En garantía»/«Fecha vencimiento garantía»
+  (propiedades sin setter: `AttributeError` → 500 al reimportar una exportación).
+- `resolver_tipo("")` vuelve a 0 consultas.
+
+**Causa raíz.** v1.15 movió la fuente de tipos a `tipos_disponibles()` pero Soporte y Reportes
+seguían leyendo la constante `TIPOS`; SQLite no hace cumplir `max_length` y por eso el `DataError`
+solo aparecía en PostgreSQL.
+
+**Despliegue.** Respaldo en `backups/pre-tipos-soporte-20261209-1301/` (`db.dump` validado: 47
+tablas). CI 4/4. `migrate` aplicó `soporte.0004` al arrancar. Suite dentro del contenedor: 1098 OK
+(skipped=2). Humo de solo lectura sobre la base real: el resumen suma 30 de 30 activos; el formulario
+público ofrece 11 tipos.
+
+**Pendiente.** La vista previa solo valida largos (IP inválida o números fuera de rango fallan al
+confirmar como error de fila). El panel de Reportes (`_build_activos_resumen`) y
+`mantenimiento/forms.py::_opciones_categorias` siguen con valores crudos.
+
+---
 
 ### 2026-12-09 · v1.15.1 · Tipos de dispositivo en la importación por Excel
 
