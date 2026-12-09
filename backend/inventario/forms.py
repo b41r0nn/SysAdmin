@@ -2,7 +2,7 @@ import os
 
 from django import forms
 
-from .models import Activo, CatalogoModelo, TIPOS
+from .models import Activo, CatalogoModelo, clave_tipo, tipos_disponibles
 
 ALLOWED_ACTA_EXTENSIONS = {'.pdf', '.jpg', '.jpeg', '.png'}
 
@@ -37,13 +37,34 @@ CAMPOS_COMUNES = [
 ALL_SPECIFIC = CAMPOS_CELULAR + CAMPOS_PC + CAMPOS_TELEFONO + CAMPOS_MONITOR
 
 
-def _normalizar_nuevo_tipo(valor):
-    """Normaliza un tipo de dispositivo escrito a mano (strip + title case)."""
-    valor = valor.strip()
-    if not valor:
+def resolver_tipo(texto):
+    """Resuelve el tipo escrito por el usuario contra los existentes para no
+    duplicar: si coincide (sin mayúsculas ni tildes) con el valor o la etiqueta
+    de un tipo, devuelve ese valor; si no, el texto con espacios colapsados y,
+    si venía todo en minúscula, con la primera letra en mayúscula."""
+    limpio = " ".join((texto or "").split())
+    if not limpio:
         return ""
-    # Title case preservando lo que el usuario escribió palabra por palabra
-    return valor.title()
+    clave = clave_tipo(limpio)
+    for valor, etiqueta in tipos_disponibles():
+        if clave in (clave_tipo(valor), clave_tipo(etiqueta)):
+            return valor
+    if limpio == limpio.lower():
+        return limpio[0].upper() + limpio[1:]
+    return limpio
+
+
+OPCION_NUEVO_TIPO = "__nuevo__"
+OPCION_VACIA = ("", "---------")
+MENSAJE_TIPO_FUERA_DE_LISTA = "Elige un tipo de la lista."
+
+
+def _con_tipo_actual(opciones, instancia):
+    """Añade el tipo de la instancia si no figura entre las opciones."""
+    tipo_actual = instancia.tipo_dispositivo if instancia and instancia.pk else ""
+    if tipo_actual and tipo_actual not in [valor for valor, _ in opciones]:
+        opciones.append((tipo_actual, tipo_actual))
+    return opciones
 
 
 class _NuevoTipoMixin(forms.Form):
@@ -53,8 +74,9 @@ class _NuevoTipoMixin(forms.Form):
     de choices a nivel BD)."""
 
     nuevo_tipo = forms.CharField(
-        label="Si el tipo no está en el menú, escribalo acá",
+        label="Nombre del tipo nuevo",
         required=False,
+        max_length=50,
         help_text="Ejemplo: Impresora, Diadema, UPS… (se guardará como nuevo tipo).",
         widget=forms.TextInput(attrs={"class": "form-control"}),
     )
@@ -119,20 +141,21 @@ class ActivoForm(forms.ModelForm):
         # Make all specific fields optional at form level (model already nullable)
         for campo in ALL_SPECIFIC:
             self.fields[campo].required = False
-        # El tipo es obligatorio y usa las opciones del menú + tipos ya existentes
+        # El tipo es obligatorio y ofrece los tipos fijos y los ya en uso
         self.fields["tipo_dispositivo"].required = True
-        opciones = list(TIPOS)
-        usados = CatalogoModelo.objects.exclude(tipo_dispositivo="").order_by().values_list(
-            "tipo_dispositivo", flat=True
-        ).distinct()
-        for t in sorted(usados):
-            if t not in [c[0] for c in opciones]:
-                opciones.append((t, t))
-        tipo_actual = self.instance.tipo_dispositivo if self.instance and self.instance.pk else ""
-        if tipo_actual and tipo_actual not in [c[0] for c in opciones]:
-            opciones.append((tipo_actual, tipo_actual))
+        # Sin recortar espacios: "celular " no es la opción "celular"
+        self.fields["tipo_dispositivo"].strip = False
+        opciones = [OPCION_VACIA, *_con_tipo_actual(tipos_disponibles(), self.instance)]
         self.fields["tipo_dispositivo"].choices = opciones
         self.fields["tipo_dispositivo"].widget.choices = opciones
+
+    def clean_tipo_dispositivo(self):
+        # El campo es CharField: .choices solo afecta al widget, así que se
+        # comprueba aquí que el valor posteado sea una de las opciones
+        valor = self.cleaned_data.get("tipo_dispositivo")
+        if valor and valor not in [v for v, _ in self.fields["tipo_dispositivo"].choices]:
+            raise forms.ValidationError(MENSAJE_TIPO_FUERA_DE_LISTA)
+        return valor
 
 
 class CatalogoModeloForm(_NuevoTipoMixin, forms.ModelForm):
@@ -153,28 +176,39 @@ class CatalogoModeloForm(_NuevoTipoMixin, forms.ModelForm):
         # Si el usuario escribe nuevo_tipo, ese valor es el que manda:
         # por eso el select no es estrictamente requerido a nivel formulario
         self.fields["tipo_dispositivo"].required = False
-        # Opciones del select: constantes + el tipo actual por si es uno creado a mano
-        self.fields["tipo_dispositivo"].choices = list(TIPOS)
-        self.fields["tipo_dispositivo"].widget.choices = list(TIPOS)
-        tipo_actual = self.instance.tipo_dispositivo if self.instance and self.instance.pk else ""
-        if tipo_actual and tipo_actual not in [c[0] for c in self.fields["tipo_dispositivo"].choices]:
-            self.fields["tipo_dispositivo"].choices = list(self.fields["tipo_dispositivo"].choices) + [(tipo_actual, tipo_actual)]
-            self.fields["tipo_dispositivo"].widget.choices = self.fields["tipo_dispositivo"].choices
+        self.fields["tipo_dispositivo"].strip = False
+        opciones = [OPCION_VACIA, *_con_tipo_actual(tipos_disponibles(), self.instance)]
+        opciones.append((OPCION_NUEVO_TIPO, "+ Crear tipo nuevo…"))
+        self.fields["tipo_dispositivo"].choices = opciones
+        self.fields["tipo_dispositivo"].widget.choices = opciones
+        # Datos que lee static/js/tipo_dispositivo.js (el centinela no se duplica)
+        self.fields["tipo_dispositivo"].widget.attrs.update(
+            {
+                "data-opcion-nuevo": OPCION_NUEVO_TIPO,
+                "data-bloque-nuevo": "bloque-nuevo-tipo",
+            }
+        )
 
     def clean(self):
         cleaned_data = super().clean()
-        nuevo = _normalizar_nuevo_tipo(cleaned_data.get("nuevo_tipo", ""))
+        if "nuevo_tipo" in self.errors:
+            if cleaned_data.get("tipo_dispositivo") == OPCION_NUEVO_TIPO:
+                cleaned_data["tipo_dispositivo"] = ""
+            return cleaned_data
+        nuevo = resolver_tipo(cleaned_data.get("nuevo_tipo", ""))
+        elegido = cleaned_data.get("tipo_dispositivo")
         if nuevo:
             cleaned_data["tipo_dispositivo"] = nuevo
-        elif not cleaned_data.get("tipo_dispositivo"):
+        elif elegido == OPCION_NUEVO_TIPO:
+            cleaned_data["tipo_dispositivo"] = ""
+            self.add_error("nuevo_tipo", "Escribe el nombre del tipo nuevo.")
+        elif elegido and elegido not in [v for v, _ in self.fields["tipo_dispositivo"].choices]:
+            # El campo es CharField: .choices solo afecta al widget
+            cleaned_data["tipo_dispositivo"] = ""
+            self.add_error("tipo_dispositivo", MENSAJE_TIPO_FUERA_DE_LISTA)
+        elif not elegido and "tipo_dispositivo" not in self.errors:
             raise forms.ValidationError("Debe seleccionar un tipo de dispositivo o crear uno nuevo.")
         return cleaned_data
-
-    def save(self, commit=True):
-        nuevo = _normalizar_nuevo_tipo(self.cleaned_data.get("nuevo_tipo", ""))
-        if nuevo:
-            self.instance.tipo_dispositivo = nuevo
-        return super().save(commit=commit)
 
 
 class AsignacionForm(forms.ModelForm):

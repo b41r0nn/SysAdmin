@@ -1,4 +1,5 @@
 import calendar
+import unicodedata
 import uuid
 from datetime import date
 
@@ -46,6 +47,55 @@ def _ver_tipo(tipo):
     """Devuelve el nombre legible de un tipo de dispositivo.
     Si el tipo fue creado a mano (no está en TIPOS), devuelve el valor crudo."""
     return dict(TIPOS).get(tipo, tipo)
+
+
+def clave_tipo(texto):
+    """Clave de comparación de un tipo: minúsculas, sin tildes y con los
+    espacios colapsados y sin bordes."""
+    sin_tildes = "".join(
+        c for c in unicodedata.normalize("NFKD", texto or "")
+        if not unicodedata.combining(c)
+    )
+    return " ".join(sin_tildes.lower().split())
+
+
+def tipos_disponibles():
+    """Lista única de tipos como (valor, etiqueta): los fijos de TIPOS más los
+    que ya están en uso en el catálogo o en los activos. Ordenada por nombre
+    visible; es una lista nueva en cada llamada. Un valor guardado cuya clave
+    coincide con la de un tipo ya incluido (o con la de su etiqueta) no se
+    añade: los fijos ganan y, entre los creados, el primero por clave y valor."""
+    tipos = list(TIPOS)
+    conocidas = {clave_tipo(c) for valor, etiqueta in tipos for c in (valor, etiqueta)}
+    for valor in sorted(_valores_guardados(), key=lambda v: (clave_tipo(v), v)):
+        clave = clave_tipo(valor)
+        if clave not in conocidas:
+            conocidas.add(clave)
+            tipos.append((valor, valor))
+    return sorted(tipos, key=lambda t: clave_tipo(t[1]))
+
+
+def _valores_guardados():
+    """Valores de tipo_dispositivo en uso en el catálogo y en los activos."""
+    guardados = set()
+    for modelo in (CatalogoModelo, Activo):
+        guardados.update(
+            v
+            for v in modelo.objects.order_by()
+            .values_list("tipo_dispositivo", flat=True)
+            .distinct()
+            if v
+        )
+    return guardados
+
+
+def variantes_de_tipo(valor):
+    """El valor más todos los guardados cuya clave coincide con la del valor o
+    la de su etiqueta; sirve para que un filtro por tipo incluya las
+    variantes que tipos_disponibles() ya no ofrece por separado."""
+    claves = {clave_tipo(valor), clave_tipo(_ver_tipo(valor))}
+    otras = sorted(v for v in _valores_guardados() if v != valor and clave_tipo(v) in claves)
+    return [valor, *otras]
 
 
 class CatalogoModelo(models.Model):
