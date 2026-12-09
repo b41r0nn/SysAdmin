@@ -434,6 +434,42 @@ class ReportePublicoTests(TestCase):
 # ─── Navegación ─────────────────────────────────────────────────
 
 
+class TiposDispositivoPublicoTests(TestCase):
+    """Desde v1.15 hay tipos creados desde el catálogo o el Excel; el reporte
+    público los ofrece, pero no deja inventar tipos nuevos."""
+
+    URL = "/soporte/reportar-publico/"
+
+    def setUp(self):
+        cache.clear()
+        Activo.objects.create(
+            serial="SN-DIA-1", tipo_dispositivo="Diadema",
+            marca="Jabra", modelo="Evolve", estado="disponible",
+        )
+
+    def _post(self, tipo):
+        return self.client.post(self.URL, {
+            "nombre": "Ana", "area": "Ventas", "contacto": "",
+            "tipo_dispositivo": tipo, "descripcion": "No se escucha.",
+        })
+
+    def test_reporte_publico_ofrece_tipos_creados(self):
+        self.assertContains(self.client.get(self.URL), 'value="Diadema"')
+
+    def test_reporte_publico_guarda_tipo_creado(self):
+        self._post("Diadema")
+        self.assertEqual(Ticket.objects.get().tipo_dispositivo, "Diadema")
+
+    def test_reporte_publico_rechaza_tipo_inexistente(self):
+        resp = self._post("Inventado")
+        self.assertFalse(Ticket.objects.exists())
+        self.assertTrue(resp.context["form"].errors.get("tipo_dispositivo"))
+
+    def test_ticket_muestra_tipo_legible(self):
+        self.assertEqual(Ticket(tipo_dispositivo="portatil").get_tipo_dispositivo_display(), "Portátil")
+        self.assertEqual(Ticket(tipo_dispositivo="Diadema").get_tipo_dispositivo_display(), "Diadema")
+
+
 class SidebarTests(TestCase):
     def test_reportar_falla_no_aparece_en_nav_autenticado(self):
         user = _user("admin")

@@ -6,7 +6,7 @@ import logging
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
+from django.db import DataError, IntegrityError, transaction
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
 
@@ -15,7 +15,7 @@ import openpyxl
 
 from ..forms import ResolutorTipos
 from ..models import (
-    Activo, ESTADOS, _ver_tipo,
+    Activo, ESTADOS, _ver_tipo, tipos_disponibles,
 )
 
 from accounts.permisos import requiere_permiso
@@ -121,7 +121,10 @@ def exportar_opciones(request):
             ],
         },
     ]
-    return render(request, "inventario/inventario_exportar_opciones.html", {"secciones": secciones})
+    return render(request, "inventario/inventario_exportar_opciones.html", {
+        "secciones": secciones,
+        "tipos": tipos_disponibles(),
+    })
 
 
 # ── Importación masiva de Activos desde Excel ───────────────────────────────────
@@ -179,10 +182,14 @@ LABEL_TO_CAMPO = {
     "Última actualización": ("fecha_actualizacion", None),  # auto
 }
 
-# Campos que se pueden importar directamente (no FK, no auto)
+# Campos que se pueden importar directamente (no la clave primaria, no FK, no
+# auto, no calculados: la garantía vigente sale de la fecha de compra y los meses)
 CAMPOS_IMPORTABLES = {
     k for k in LABEL_TO_CAMPO
-    if LABEL_TO_CAMPO[k][0] not in ("asignado_a", "documento_usuario", "area_usuario", "fecha_asignacion", "fecha_creacion", "ultima_actualizacion")
+    if LABEL_TO_CAMPO[k][0] not in (
+        "id", "asignado_a", "documento_usuario", "area_usuario", "fecha_asignacion",
+        "fecha_creacion", "fecha_actualizacion", "en_garantia", "fecha_vencimiento_garantia",
+    )
 }
 
 # Valores válidos para choices (case-insensitive). El tipo de dispositivo no va
@@ -236,7 +243,7 @@ def _normalizar_valor(label, valor):
     campo = LABEL_TO_CAMPO.get(label, ("", None))[0]
     if campo == "estado":
         return ESTADOS_VALIDOS.get(valor.lower(), valor)
-    if campo in ("garantia_extendida", "en_garantia"):
+    if campo == "garantia_extendida":
         return valor.lower() in ("sí", "si", "yes", "true", "1")
     if campo == "valor_compra":
         return _parse_valor_compra(valor)
@@ -263,6 +270,19 @@ def _normalizar_valor(label, valor):
 
 
 LARGO_MAX_TIPO = Activo._meta.get_field("tipo_dispositivo").max_length
+CAMPO_A_ETIQUETA = {campo: etiqueta for etiqueta, (campo, _) in LABEL_TO_CAMPO.items()}
+
+
+def _campo_largo(registro):
+    """Primer texto más largo que su columna en la base: (etiqueta, máximo), o
+    None. SQLite no hace cumplir max_length, PostgreSQL sí (DataError)."""
+    for campo, valor in registro.items():
+        if not isinstance(valor, str):
+            continue
+        largo_max = Activo._meta.get_field(campo).max_length
+        if largo_max and len(valor) > largo_max:
+            return CAMPO_A_ETIQUETA.get(campo, campo), largo_max
+    return None
 
 
 def _tipos_nuevos(filas):
@@ -314,6 +334,7 @@ def _parsear_excel_activos(archivo):
             continue
 
         serial = registro.get("serial", "")
+        campo_largo = None
         tipo, tipo_nuevo = resolutor.resolver(registro.get("tipo_dispositivo"))
         if tipo:
             registro["tipo_dispositivo"] = tipo
@@ -325,6 +346,8 @@ def _parsear_excel_activos(archivo):
             estado = "error_falta_tipo"
         elif len(tipo) > LARGO_MAX_TIPO:
             estado = "error_tipo_largo"
+        elif campo_largo := _campo_largo(registro):
+            estado = "error_campo_largo"
         else:
             estado = "ok"
 
@@ -333,6 +356,8 @@ def _parsear_excel_activos(archivo):
             "datos": registro,
             "estado": estado,
             "tipo_nuevo": tipo_nuevo,
+            "campo_largo": campo_largo[0] if campo_largo else "",
+            "largo_max": campo_largo[1] if campo_largo else None,
             "preview": {
                 "tipo": _ver_tipo(tipo),
                 "marca": registro.get("marca", ""),
@@ -421,7 +446,7 @@ def confirmar_importar_activos(request):
             with transaction.atomic():
                 Activo.objects.create(**datos)
             creados += 1
-        except (IntegrityError, ValidationError, ValueError, TypeError) as exc:
+        except (DataError, IntegrityError, ValidationError, ValueError, TypeError) as exc:
             logger.warning("Importación: fila con error (%s): %s", datos.get("serial"), exc)
             errores += 1
 

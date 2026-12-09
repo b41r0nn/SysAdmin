@@ -7,14 +7,16 @@ vista previa de los tipos que se van a crear.
 """
 
 from io import BytesIO
+from unittest import mock
 
 import openpyxl
 from django.contrib.auth import get_user_model
+from django.db import DataError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 
-from inventario.forms import ResolutorTipos
+from inventario.forms import ResolutorTipos, resolver_tipo
 from inventario.models import Activo, CatalogoModelo
 
 ENCABEZADOS = ["Tipo de dispositivo", "Marca", "Modelo", "Serial", "Estado"]
@@ -130,6 +132,75 @@ class ImportarTiposTests(TestCase):
         self.assertIn("o uno nuevo", texto)
 
 
+    def test_marca_larga_es_error_en_vista_previa(self):
+        r = self._subir([["Portatil", "M" * 101, "T14", "S1", "Disponible"]])
+        fila = r.context["filas"][0]
+        self.assertEqual(fila["estado"], "error_campo_largo")
+        self.assertEqual(fila["campo_largo"], "Marca")
+        self.assertEqual(fila["largo_max"], 100)
+        self.assertEqual(r.context["resumen"]["errores"], 1)
+        self.assertContains(r, "Error: Marca de más de 100 caracteres")
+        self.client.post(reverse("inventario:importar_confirmar"))
+        self.assertFalse(Activo.objects.exists())
+
+    def test_serial_largo_es_error(self):
+        r = self._subir([["Portatil", "Lenovo", "T14", "S" * 151, "Disponible"]])
+        fila = r.context["filas"][0]
+        self.assertEqual(fila["estado"], "error_campo_largo")
+        self.assertEqual(fila["campo_largo"], "Serial")
+
+    def test_textos_en_el_limite_son_ok(self):
+        r = self._subir([["Portatil", "M" * 100, "T14", "S" * 150, "Disponible"]])
+        self.assertEqual(r.context["filas"][0]["estado"], "ok")
+
+    def test_columna_calculada_se_ignora_al_importar(self):
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.append(ENCABEZADOS + ["Fecha vencimiento garantía", "En garantía"])
+        hoja.append(["Portatil", "Lenovo", "T14", "S1", "Disponible", "2027-01-01", "Sí"])
+        contenido = BytesIO()
+        libro.save(contenido)
+        archivo = SimpleUploadedFile("activos.xlsx", contenido.getvalue())
+        r = self.client.post(reverse("inventario:importar"), {"archivo": archivo})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.context["filas"][0]["estado"], "ok")
+        self.client.post(reverse("inventario:importar_confirmar"))
+        self.assertTrue(Activo.objects.filter(serial="S1").exists())
+
+    def test_campos_importables_son_campos_reales(self):
+        from inventario.views.excel import CAMPOS_IMPORTABLES, LABEL_TO_CAMPO
+
+        nombres = {f.name for f in Activo._meta.get_fields()}
+        campos = {LABEL_TO_CAMPO[etiqueta][0] for etiqueta in CAMPOS_IMPORTABLES}
+        self.assertEqual(campos - nombres, set())
+        self.assertFalse(campos & {"id", "fecha_creacion", "fecha_actualizacion"})
+
+    def test_columna_id_no_fija_la_clave_primaria(self):
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.append(["ID"] + ENCABEZADOS)
+        hoja.append([5000, "Portatil", "Lenovo", "T14", "S1", "Disponible"])
+        contenido = BytesIO()
+        libro.save(contenido)
+        self.client.post(
+            reverse("inventario:importar"),
+            {"archivo": SimpleUploadedFile("activos.xlsx", contenido.getvalue())},
+        )
+        self.client.post(reverse("inventario:importar_confirmar"))
+        self.assertNotEqual(Activo.objects.get(serial="S1").pk, 5000)
+
+    def test_data_error_al_confirmar_cuenta_como_error(self):
+        self._subir([["Portatil", "Lenovo", "T14", "S1", "Disponible"]])
+        with mock.patch(
+            "inventario.views.excel.Activo.objects.create",
+            side_effect=DataError("valor demasiado largo"),
+        ):
+            r = self.client.post(reverse("inventario:importar_confirmar"), follow=True)
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "0 activos creados")
+        self.assertContains(r, "1 con error")
+
+
 class ResolutorTiposTests(TestCase):
     def setUp(self):
         CatalogoModelo.objects.create(tipo_dispositivo="Diadema", marca="J", modelo="E1")
@@ -160,3 +231,9 @@ class ResolutorTiposTests(TestCase):
         with self.assertNumQueries(0):
             for tipo in ("portatil", "Diadema", "UPS", "ups", "Mouse"):
                 r.resolver(tipo)
+
+    def test_resolver_tipo_vacio_no_consulta(self):
+        with self.assertNumQueries(0):
+            self.assertEqual(resolver_tipo(""), "")
+            self.assertEqual(resolver_tipo("   "), "")
+            self.assertEqual(resolver_tipo(None), "")

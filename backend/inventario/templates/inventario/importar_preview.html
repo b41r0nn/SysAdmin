@@ -121,6 +121,8 @@
                   <span class="badge bg-danger">Error: falta serial</span>
                 {% elif fila.estado == "error_tipo_largo" %}
                   <span class="badge bg-danger">Error: tipo de más de 50 caracteres</span>
+                {% elif fila.estado == "error_campo_largo" %}
+                  <span class="badge bg-danger">Error: {{ fila.campo_largo }} de más de {{ fila.largo_max }} caracteres</span>
                 {% else %}
                   <span class="badge bg-danger">Error: falta tipo</span>
                 {% endif %}

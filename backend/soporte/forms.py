@@ -1,6 +1,6 @@
 from django import forms
 
-from inventario.models import Activo, TIPOS
+from inventario.models import Activo, tipos_disponibles
 from mantenimiento.models import PRIORIDADES
 
 from .models import Ticket
@@ -48,7 +48,9 @@ class TicketPublicoForm(forms.Form):
     )
     tipo_dispositivo = forms.ChoiceField(
         label="Tipo de dispositivo",
-        choices=[("", "Selecciona el tipo (opcional)")] + TIPOS,
+        # Callable: se evalúa en cada formulario, así salen los tipos creados.
+        # Quien reporta sin cuenta elige de la lista; no crea tipos nuevos.
+        choices=lambda: [("", "Selecciona el tipo (opcional)")] + tipos_disponibles(),
         required=False,
         widget=forms.Select(attrs={"class": "form-select"}),
     )

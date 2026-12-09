@@ -270,3 +270,92 @@ class ReportsLugarYGarantiaTests(TestCase):
         resp = self.client.get(self.url)
         self.assertContains(resp, "SN-GAR-003")
         self.assertContains(resp, "días")
+
+
+class TiposEnReportesTests(TestCase):
+    """El resumen por tipo y el filtro de los reportes de inventario cubren los
+    tipos creados desde el catálogo o el Excel, no solo los cinco fijos."""
+
+    def setUp(self):
+        self.client.force_login(_user("superadmin"))
+        for serial, tipo, estado in (
+            ("SN-D1", "Diadema", "disponible"),
+            ("SN-D2", "diadema", "asignado"),
+            ("SN-P1", "portatil", "disponible"),
+        ):
+            Activo.objects.create(serial=serial, tipo_dispositivo=tipo, marca="M", modelo="X", estado=estado)
+
+    def _fila(self, resumen, etiqueta):
+        return next(f for f in resumen if f["label"] == etiqueta)
+
+    def test_resumen_incluye_tipos_creados(self):
+        from inventario.models import tipos_disponibles
+        from reports.datos import resumen_por_tipo
+
+        resumen = resumen_por_tipo(Activo.objects.all(), tipos_disponibles())
+        diadema = self._fila(resumen, "Diadema")
+        self.assertEqual(
+            (diadema["total"], diadema["disponibles"], diadema["asignados"]), (2, 1, 1)
+        )
+        self.assertEqual(self._fila(resumen, "Portátil")["total"], 1)
+        self.assertEqual(self._fila(resumen, "Monitor")["total"], 0)
+
+    def test_resumen_una_consulta(self):
+        from reports.datos import resumen_por_tipo
+
+        qs = Activo.objects.order_by("tipo_dispositivo", "marca")
+        with self.assertNumQueries(1):
+            resumen = resumen_por_tipo(qs, [("Diadema", "Diadema")])
+        self.assertEqual(resumen[0]["total"], 2)
+
+    def test_filtro_con_variante_trae_su_fila_en_el_resumen(self):
+        from reports.views import _tipos_a_resumir
+
+        self.assertEqual(_tipos_a_resumir(["diadema"], True), [("Diadema", "Diadema")])
+        self.assertEqual(_tipos_a_resumir(["Portátil"], True), [("portatil", "Portátil")])
+
+    def test_valores_de_tipos_lee_la_base_una_vez(self):
+        from reports.datos import valores_de_tipos
+
+        with self.assertNumQueries(2):
+            valores = valores_de_tipos(["Diadema", "portatil", "celular"])
+        self.assertEqual(set(valores), {"Diadema", "diadema", "portatil", "celular"})
+
+    def test_valores_de_tipos_incluye_variantes(self):
+        from reports.datos import valores_de_tipos
+
+        self.assertEqual(set(valores_de_tipos(["Diadema"])), {"Diadema", "diadema"})
+
+    def test_excel_inventario_filtra_tipo_creado(self):
+        import io
+
+        from openpyxl import load_workbook
+
+        resp = self.client.get(reverse("reports:inventario_excel") + "?tipos=Diadema")
+        hoja = load_workbook(io.BytesIO(resp.content)).active
+        textos = {str(c.value) for fila in hoja.iter_rows() for c in fila if c.value is not None}
+        self.assertTrue({"SN-D1", "SN-D2"} <= textos)
+        self.assertNotIn("SN-P1", textos)
+        self.assertIn("Diadema", textos)
+
+    def test_pdf_inventario_resume_tipos_creados(self):
+        from reports import views
+
+        capturado = {}
+        original = views.render_to_string
+
+        def capturar(plantilla, contexto=None, *args, **kwargs):
+            capturado.update(contexto or {})
+            return original(plantilla, contexto, *args, **kwargs)
+
+        with patch.dict(
+            "sys.modules",
+            {"weasyprint": _fake_weasyprint(), "weasyprint.HTML": _fake_weasyprint().HTML},
+        ), patch("reports.views.render_to_string", side_effect=capturar):
+            self.client.get(reverse("reports:inventario_pdf"))
+        self.assertEqual(self._fila(capturado["resumen"], "Diadema")["total"], 2)
+
+    def test_opciones_exportar_lista_tipos_creados(self):
+        resp = self.client.get(reverse("inventario:exportar_opciones"))
+        self.assertContains(resp, 'value="Diadema"')
+        self.assertContains(resp, 'value="todos"')

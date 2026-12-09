@@ -15,12 +15,14 @@ from openpyxl.utils import get_column_letter
 from accounts.permisos import requiere_permiso
 from core.utils import guardar_excel
 
-from inventario.models import Activo, Asignacion, Movimiento, TIPOS
+from inventario.models import Activo, Asignacion, Movimiento, clave_tipo, tipos_disponibles
 from mantenimiento.models import OrdenMantenimiento
 from usuarios.models import Usuario
 
 from .datos import (
     CAMPOS_INVENTARIO,
+    resumen_por_tipo,
+    valores_de_tipos,
     _build_costos,
     _build_report_context,
     _parse_date,
@@ -85,6 +87,20 @@ def activos_por_usuario(request):
     })
 
 
+def _tipos_a_resumir(tipos_solicitados, filtrar_por_tipo):
+    """Tipos del resumen: todos los disponibles (fijos y creados) o solo los
+    pedidos en el filtro."""
+    tipos = tipos_disponibles()
+    if filtrar_por_tipo:
+        # Por clave, como el filtro: «diadema» o «Portátil» encuentran su fila.
+        pedidas = {clave_tipo(t) for t in tipos_solicitados}
+        tipos = [
+            (valor, etiqueta) for valor, etiqueta in tipos
+            if clave_tipo(valor) in pedidas or clave_tipo(etiqueta) in pedidas
+        ]
+    return tipos
+
+
 @requiere_permiso("reportes", "lectura")
 def inventario_pdf(request):
     import weasyprint
@@ -106,7 +122,7 @@ def inventario_pdf(request):
     ).order_by("tipo_dispositivo", "marca", "modelo")
 
     if filtrar_por_tipo:
-        activos_qs = activos_qs.filter(tipo_dispositivo__in=tipos_solicitados)
+        activos_qs = activos_qs.filter(tipo_dispositivo__in=valores_de_tipos(tipos_solicitados))
 
     # Construir filas: cada fila es un activo, cada celda un campo
     filas = []
@@ -177,22 +193,8 @@ def inventario_pdf(request):
         for idx, c in enumerate(campos)
     ]
 
-    tipos_a_resumir = (
-        [(key, label) for key, label in TIPOS if key in tipos_solicitados]
-        if filtrar_por_tipo else TIPOS
-    )
-    resumen = []
-    for key, label in tipos_a_resumir:
-        qs = activos_qs.filter(tipo_dispositivo=key)
-        resumen.append({
-            "label": label,
-            "total": qs.count(),
-            "disponibles": qs.filter(estado="disponible").count(),
-            "asignados": qs.filter(estado="asignado").count(),
-            "mantenimiento": qs.filter(estado="en_mantenimiento").count(),
-            "reparacion": qs.filter(estado="en_reparacion").count(),
-            "baja": qs.filter(estado="dado_de_baja").count(),
-        })
+    tipos_a_resumir = _tipos_a_resumir(tipos_solicitados, filtrar_por_tipo)
+    resumen = resumen_por_tipo(activos_qs, tipos_a_resumir)
 
     totales = {"activos": activos_qs.count()}
     if "valor_compra" in campos:
@@ -269,10 +271,7 @@ def inventario_excel(request):
     # Filtro por tipo de dispositivo
     tipos_solicitados = request.GET.getlist("tipos")
     filtrar_por_tipo = tipos_solicitados and "todos" not in tipos_solicitados
-    tipos_a_resumir = (
-        [(key, label) for key, label in TIPOS if key in tipos_solicitados]
-        if filtrar_por_tipo else TIPOS
-    )
+    tipos_a_resumir = _tipos_a_resumir(tipos_solicitados, filtrar_por_tipo)
 
     headers = [CAMPOS_INVENTARIO[c][0] for c in campos]
     last_col_letter = get_column_letter(len(headers))
@@ -287,7 +286,7 @@ def inventario_excel(request):
     ).order_by("tipo_dispositivo", "marca", "modelo")
 
     if filtrar_por_tipo:
-        activos = activos.filter(tipo_dispositivo__in=tipos_solicitados)
+        activos = activos.filter(tipo_dispositivo__in=valores_de_tipos(tipos_solicitados))
 
     for _row_idx, activo in enumerate(activos, start=start_row):
         asignacion = activo.asignaciones_activas[0] if activo.asignaciones_activas else None
@@ -335,16 +334,10 @@ def inventario_excel(request):
     ws.row_dimensions[header_row].height = 26
 
     data_start = header_row + 1
-    for idx, (key, label) in enumerate(tipos_a_resumir, start=data_start):
-        qs = activos.filter(tipo_dispositivo=key)
+    for idx, fila_resumen in enumerate(resumen_por_tipo(activos, tipos_a_resumir), start=data_start):
         values = [
-            label,
-            qs.count(),
-            qs.filter(estado="disponible").count(),
-            qs.filter(estado="asignado").count(),
-            qs.filter(estado="en_mantenimiento").count(),
-            qs.filter(estado="en_reparacion").count(),
-            qs.filter(estado="dado_de_baja").count(),
+            fila_resumen[k]
+            for k in ("label", "total", "disponibles", "asignados", "mantenimiento", "reparacion", "baja")
         ]
         fill = white_fill if (idx - data_start) % 2 == 0 else blue_light_fill
         for col_idx, val in enumerate(values, start=1):
