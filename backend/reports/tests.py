@@ -359,3 +359,18 @@ class TiposEnReportesTests(TestCase):
         resp = self.client.get(reverse("inventario:exportar_opciones"))
         self.assertContains(resp, 'value="Diadema"')
         self.assertContains(resp, 'value="todos"')
+
+    def test_panel_suma_variantes_de_un_tipo(self):
+        resp = self.client.get(reverse("reports:index"))
+        por_tipo = {f["label"]: f["total"] for f in resp.context["activos_por_tipo"]}
+        self.assertEqual(por_tipo["Diadema"], 2)
+        self.assertNotIn("diadema", por_tipo)
+        self.assertEqual(por_tipo["Portátil"], 1)
+        self.assertEqual(por_tipo["Monitor"], 0)
+
+    def test_panel_no_lista_tipos_sin_activos_fuera_de_los_fijos(self):
+        from inventario.models import CatalogoModelo
+
+        CatalogoModelo.objects.create(tipo_dispositivo="Impresora", marca="HP", modelo="M404")
+        resp = self.client.get(reverse("reports:index"))
+        self.assertNotIn("Impresora", [f["label"] for f in resp.context["activos_por_tipo"]])

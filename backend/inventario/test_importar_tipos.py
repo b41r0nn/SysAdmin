@@ -189,6 +189,42 @@ class ImportarTiposTests(TestCase):
         self.client.post(reverse("inventario:importar_confirmar"))
         self.assertNotEqual(Activo.objects.get(serial="S1").pk, 5000)
 
+    def _subir_con(self, encabezado, valor):
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.append(ENCABEZADOS + [encabezado])
+        hoja.append(["Portatil", "Lenovo", "T14", "S1", "Disponible", valor])
+        contenido = BytesIO()
+        libro.save(contenido)
+        return self.client.post(
+            reverse("inventario:importar"),
+            {"archivo": SimpleUploadedFile("activos.xlsx", contenido.getvalue())},
+        )
+
+    def test_valor_que_la_base_rechaza_es_error_en_vista_previa(self):
+        for encabezado, valor in (
+            ("IP del equipo", "N/A"),
+            ("Garantía fábrica (meses)", 99999),
+            ("Valor de compra", "1000000000000000"),
+        ):
+            with self.subTest(encabezado):
+                r = self._subir_con(encabezado, valor)
+                fila = r.context["filas"][0]
+                self.assertEqual(fila["estado"], "error_campo_invalido")
+                self.assertEqual(fila["campo_invalido"], encabezado)
+                self.assertTrue(fila["motivo"])
+                self.assertContains(r, f"Error: {encabezado}:")
+
+    def test_valores_validos_siguen_siendo_ok(self):
+        for encabezado, valor in (
+            ("IP del equipo", "192.168.1.20"),
+            ("Garantía fábrica (meses)", 12),
+            ("Valor de compra", "1.200.000"),
+        ):
+            with self.subTest(encabezado):
+                r = self._subir_con(encabezado, valor)
+                self.assertEqual(r.context["filas"][0]["estado"], "ok")
+
     def test_data_error_al_confirmar_cuenta_como_error(self):
         self._subir([["Portatil", "Lenovo", "T14", "S1", "Disponible"]])
         with mock.patch(
