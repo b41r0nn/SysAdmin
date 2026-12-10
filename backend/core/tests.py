@@ -1,10 +1,11 @@
 import os
+import re
 import tempfile
 from datetime import timedelta
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
-from unittest import mock
+from unittest import mock, skipUnless
 
 from django.apps import apps
 from django.conf import settings
@@ -53,6 +54,28 @@ class ClientIPTests(TestCase):
 
     def test_request_sin_meta(self):
         self.assertIsNone(get_client_ip(SimpleNamespace()))
+
+
+NGINX_CONF = Path(settings.BASE_DIR).parent / "nginx" / "nginx.conf"
+
+
+@skipUnless(NGINX_CONF.exists(), "nginx.conf no viaja dentro de la imagen de Django")
+class NginxIPRealTests(SimpleTestCase):
+    """Detrás del proxy de nombres (sysadmin.app), el bloqueo por intentos y la auditoría
+    necesitan la IP del usuario, no la del proxy: si no, un usuario bloquearía a todos."""
+
+    def setUp(self):
+        self.conf = NGINX_CONF.read_text(encoding="utf-8")
+
+    def test_confia_solo_en_las_redes_de_docker(self):
+        confiables = re.findall(r"^\s*set_real_ip_from\s+(\S+);", self.conf, re.M)
+        # el proxy llega por la puerta de enlace de la red Docker; la LAN (192.168.x) nunca
+        self.assertEqual(confiables, ["172.16.0.0/12"])
+
+    def test_toma_el_ultimo_forwarded_for(self):
+        self.assertRegex(self.conf, r"(?m)^\s*real_ip_header\s+X-Forwarded-For;")
+        # recursivo tomaría un valor que el cliente puede inventar; apagado usa el que agregó el proxy
+        self.assertNotRegex(self.conf, r"(?m)^\s*real_ip_recursive\s+on;")
 
 
 class VaultKeyCheckTests(TestCase):

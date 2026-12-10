@@ -21,7 +21,7 @@ El `.env` NO se versiona. Copiar `.env.example` (o el `.env` de desarrollo) y aj
 SECRET_KEY=generar:  python -c "import secrets; print(secrets.token_urlsafe(50))"
 PASSWORDS_ENCRYPTION_KEY=generar:  python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 DEBUG=False
-ALLOWED_HOSTS=192.168.1.250,localhost,127.0.0.1
+ALLOWED_HOSTS=192.168.1.250,localhost,127.0.0.1,sysadmin.app
 
 # ── Base de datos ──────────────────────────────────────────────
 POSTGRES_DB=sysadmin
@@ -35,7 +35,7 @@ SECURE_SSL_REDIRECT=True
 SESSION_COOKIE_SECURE=True
 CSRF_COOKIE_SECURE=True
 SECURE_HSTS_SECONDS=31536000
-TRUSTED_ORIGINS=https://192.168.1.250:6060,https://localhost:6060
+TRUSTED_ORIGINS=https://192.168.1.250:6060,https://localhost:6060,https://sysadmin.app
 
 # ── OCS (Yule) ─────────────────────────────────────────────────
 # Servidor OCS en el MISMO host (192.168.1.250), puerto 8081.
