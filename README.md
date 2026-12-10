@@ -590,6 +590,11 @@ BD: PostgreSQL 15 en contenedor
 
 ## 📅 Changelog
 
+### 2026-12-10 — v1.15.3 · Valores inválidos en la importación y panel de Reportes (en producción desde el 2026-12-10)
+
+- **Importación por Excel**: la vista previa avisa de los valores que la base no acepta (una IP como «N/A», un número fuera de rango o con demasiados dígitos, un estado que no existe), con la columna y el motivo. Antes la fila salía OK y fallaba al confirmar.
+- **Panel de Reportes**: «Inventario por tipo» cuenta igual que los reportes PDF y Excel; las escrituras distintas de un mismo tipo suman en una sola fila.
+
 ### 2026-12-09 — v1.15.2 · Tipos de dispositivo en Soporte y Reportes (en producción desde el 2026-12-09)
 
 **Soporte y los reportes de inventario usan todos los tipos de dispositivo**, no solo los 5 fijos.

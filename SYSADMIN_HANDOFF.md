@@ -1,6 +1,7 @@
 # SysAdmin · HANDOFF DOCUMENT
-> Documento actualizado: 2026-12-09 · **v1.15.2** · 1098 tests OK · **desplegado en producción el 2026-12-09** (`72d1823`)
-> **v1.15.2** (2026-12-09, PR #9): Soporte y los reportes de inventario usan todos los tipos de dispositivo; la importación por Excel ya no da 500 por textos largos. Detalle en «CHANGELOG DE PRODUCCIÓN» → 2026-12-09 · v1.15.2.
+> Documento actualizado: 2026-12-10 · **v1.15.3** · 1102 tests OK · **desplegado en producción el 2026-12-10** (`d260581`)
+> **v1.15.3** (2026-12-10, PR #10): la vista previa del Excel avisa de los valores que la base rechaza y el panel de Reportes cuenta los tipos por clave. Detalle en «CHANGELOG DE PRODUCCIÓN» → 2026-12-10 · v1.15.3.
+> v1.15.2 (2026-12-09, PR #9): Soporte y los reportes de inventario usan todos los tipos de dispositivo; la importación por Excel ya no da 500 por textos largos. Detalle en «CHANGELOG DE PRODUCCIÓN» → 2026-12-09 · v1.15.2.
 > v1.15.1 (2026-12-09, PR #8): la importación por Excel resuelve los tipos de dispositivo como los formularios y avisa de los nuevos. Detalle en «CHANGELOG DE PRODUCCIÓN» → 2026-12-09 · v1.15.1.
 > **v1.15** (2026-12-09, PR #7): tipos de dispositivo nuevos desde el desplegable del catálogo. Detalle en «CHANGELOG DE PRODUCCIÓN» → 2026-12-09.
 > v1.14 (módulo de Configuración) salió el 2026-11-05 con el cron de §7c y el parche `8a88b46`, que descubre todos los modelos con `FileField` en `limpiar_historial` y falla cerrado ante errores de BD, más la restauración de `media/` desde el snapshot `b3f81371` de `restic`.
@@ -9,6 +10,33 @@
 ---
 
 ## CHANGELOG DE PRODUCCIÓN
+
+### 2026-12-10 · v1.15.3 · Valores inválidos en la importación y panel de Reportes
+
+**Qué cambió.**
+- **Importación Excel**: `_campo_invalido` pasa cada valor de la fila por `field.clean()` del
+  modelo (IP, `max_digits`, `choices` de estado…) y compara los enteros con
+  `BaseDatabaseOperations.integer_field_ranges`; el fallo es la fila `error_campo_invalido`
+  («Error: IP del equipo: Ingrese una dirección de IPv4 o IPv6 válida.»). Un estado desconocido
+  («Prestado») también es error: antes se guardaba crudo.
+- **Panel de Reportes**: `_build_activos_resumen` usa `resumen_por_tipo`; los 5 fijos salen aunque
+  estén en cero y los creados solo con activos.
+
+**Causa raíz.** La vista previa solo revisaba serial, tipo y largos; el resto de la validación la
+hacía PostgreSQL al confirmar (`DataError`, desde v1.15.2 contado como fila con error, sin decir
+cuál). SQLite no valida rangos de enteros, por eso la comparación usa los rangos de la base
+genérica de Django y no los del motor conectado.
+
+**Fuera de alcance, a propósito.** `mantenimiento/forms.py::_opciones_categorias`: los checklists se
+asocian al activo por tipo exacto (`ejecucion.plantilla_para`, `programacion.py`); unificar solo el
+desplegable podría desenganchar un checklist. En producción no hay variantes (comprobado el
+2026-12-09) ni forma de crearlas desde v1.15; checklists actuales: `escritorio`, `portatil`.
+
+**Despliegue.** Respaldo en `backups/pre-pendientes-menores-20261210-0705/` (`db.dump` validado: 47
+tablas). CI 4/4. Sin migraciones. Suite dentro del contenedor: 1102 OK (skipped=2). Humo de solo lectura: el
+panel suma 30 de 30 activos; IP «N/A» y 99999 meses salen como error con el mensaje en español.
+
+---
 
 ### 2026-12-09 · v1.15.2 · Tipos en Soporte y Reportes, campos largos en la importación
 
