@@ -1,5 +1,6 @@
 # SysAdmin · HANDOFF DOCUMENT
-> Documento actualizado: 2026-12-10 · **v1.15.3** · 1102 tests OK · **desplegado en producción el 2026-12-10** (`d260581`)
+> Documento actualizado: 2026-12-10 · **v1.15.4** · 1104 tests OK · **desplegado en producción el 2026-12-10** (`7110a12`)
+> **v1.15.4** (2026-12-10, PR #11): SysAdmin también se abre por **https://sysadmin.app**; nginx toma la IP real detrás de ese proxy. Detalle en «CHANGELOG DE PRODUCCIÓN» → 2026-12-10 · v1.15.4.
 > **v1.15.3** (2026-12-10, PR #10): la vista previa del Excel avisa de los valores que la base rechaza y el panel de Reportes cuenta los tipos por clave. Detalle en «CHANGELOG DE PRODUCCIÓN» → 2026-12-10 · v1.15.3.
 > v1.15.2 (2026-12-09, PR #9): Soporte y los reportes de inventario usan todos los tipos de dispositivo; la importación por Excel ya no da 500 por textos largos. Detalle en «CHANGELOG DE PRODUCCIÓN» → 2026-12-09 · v1.15.2.
 > v1.15.1 (2026-12-09, PR #8): la importación por Excel resuelve los tipos de dispositivo como los formularios y avisa de los nuevos. Detalle en «CHANGELOG DE PRODUCCIÓN» → 2026-12-09 · v1.15.1.
@@ -10,6 +11,15 @@
 ---
 
 ## CHANGELOG DE PRODUCCIÓN
+
+### 2026-12-10 · v1.15.4 · https://sysadmin.app e IP real detrás del proxy
+
+- **Qué**: SysAdmin se abre también por `https://sysadmin.app` (zona en el DNS del dominio → `192.168.1.250`). El 443 es del nginx de Hikvision: `~/nombres-app/apps.conf`, montado en su `conf.d`, reenvía `sysadmin.app` a `https://192.168.1.250:6060` con el certificado de la CA del dominio (`redihossas-BASE3-CA`, vence dic-2028). `https://192.168.1.250:6060` sigue igual.
+- **Por qué hubo que tocar el código**: ese proxy llega al nginx de SysAdmin por la puerta de enlace de una red Docker (`172.19.0.1`). Con `X-Forwarded-For $remote_addr`, axes y la auditoría habrían visto una sola IP para todos: un usuario que fallara la contraseña habría bloqueado a todos.
+- **Arreglo** (`nginx/nginx.conf`): `set_real_ip_from 172.16.0.0/12` + `real_ip_header X-Forwarded-For`, sin `real_ip_recursive` (último valor, el que agrega el proxy). Solo se confía en redes Docker: la LAN no puede fingir su IP. Lo vigila `core.tests.NginxIPRealTests` (se omite en la imagen de Django, donde no viaja `nginx.conf`).
+- **`.env` de producción**: `sysadmin.app` en `ALLOWED_HOSTS` y `https://sysadmin.app` en `TRUSTED_ORIGINS`.
+- **Verificado**: suite local 1104 OK; CI verde (4 jobs); suite en el contenedor de producción 1104 OK (skipped=4); nginx real en contenedor desechable (por el proxy `6.6.6.6, 192.168.1.77` → `192.168.1.77`; desde la LAN con XFF falso se conserva la IP); en producción, por `sysadmin.app` el log de nginx registra la IP del PC (`192.168.1.137`) y el POST del login pasa CSRF. Respaldo previo en `backups/pre-sysadmin-app-20261210-1056/` (db.dump validado, code.tgz, env.bak).
+- **Ojo**: `sysadmin.app` está registrado por un tercero en internet; fuera de la LAN lleva a otro sitio.
 
 ### 2026-12-10 · v1.15.3 · Valores inválidos en la importación y panel de Reportes
 
