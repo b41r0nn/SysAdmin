@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from inventario.models import (
     Activo, Movimiento, TIPOS, ESTADOS, _valores_guardados, _ver_tipo, clave_tipo,
+    tipos_disponibles,
 )
 from usuarios.models import Usuario
 
@@ -152,23 +153,23 @@ def resumen_por_tipo(activos_qs, tipos):
 
 def _build_activos_resumen():
     estados_map = dict(ESTADOS)
-    tipos_map = dict(TIPOS)
 
     estados_counts = {key: 0 for key, _ in ESTADOS}
     for row in Activo.objects.values("estado").annotate(total=Count("id")):
         estados_counts[row["estado"]] = row["total"]
 
-    tipos_counts = {key: 0 for key, _ in TIPOS}
-    for row in Activo.objects.values("tipo_dispositivo").annotate(total=Count("id")):
-        tipos_counts[row["tipo_dispositivo"]] = row["total"]
-
     activos_por_estado = [
         {"key": key, "label": estados_map.get(key, key), "total": total}
         for key, total in estados_counts.items()
     ]
+    # Mismo conteo que los reportes PDF/Excel (variantes sumadas por clave). Los
+    # cinco fijos salen aunque estén en cero; los creados, solo si tienen activos.
+    fijos = {valor for valor, _ in TIPOS}
+    tipos = tipos_disponibles()
     activos_por_tipo = [
-        {"key": key, "label": tipos_map.get(key, key), "total": total}
-        for key, total in tipos_counts.items()
+        {"key": valor, "label": fila["label"], "total": fila["total"]}
+        for (valor, _), fila in zip(tipos, resumen_por_tipo(Activo.objects.all(), tipos), strict=True)
+        if fila["total"] or valor in fijos
     ]
 
     return activos_por_estado, activos_por_tipo

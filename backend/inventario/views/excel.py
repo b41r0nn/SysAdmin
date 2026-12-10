@@ -7,6 +7,7 @@ import logging
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import DataError, IntegrityError, transaction
+from django.db.backends.base.operations import BaseDatabaseOperations
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
 
@@ -285,6 +286,28 @@ def _campo_largo(registro):
     return None
 
 
+def _campo_invalido(registro):
+    """Primer valor que la base rechazaría al confirmar (IP mal escrita, número
+    fuera de rango o con demasiados dígitos, estado desconocido): (etiqueta,
+    motivo), o None. El tipo y los largos se revisan antes, con su propio aviso."""
+    for campo, valor in registro.items():
+        if campo == "tipo_dispositivo":
+            continue
+        campo_modelo = Activo._meta.get_field(campo)
+        try:
+            limpio = campo_modelo.clean(valor, None)
+        except ValidationError as exc:
+            return CAMPO_A_ETIQUETA.get(campo, campo), exc.messages[0]
+        # SQLite no tiene rangos de enteros y Django no los valida ahí; se usan
+        # los de PostgreSQL (los de la base genérica) para que no dependa del motor.
+        minimo, maximo = BaseDatabaseOperations.integer_field_ranges.get(
+            campo_modelo.get_internal_type(), (None, None)
+        )
+        if isinstance(limpio, int) and minimo is not None and not minimo <= limpio <= maximo:
+            return CAMPO_A_ETIQUETA.get(campo, campo), f"debe estar entre {minimo} y {maximo}."
+    return None
+
+
 def _tipos_nuevos(filas):
     """Tipos que la importación va a crear: los nuevos de las filas que se
     importan, sin repetir y en el orden en que aparecen."""
@@ -334,7 +357,7 @@ def _parsear_excel_activos(archivo):
             continue
 
         serial = registro.get("serial", "")
-        campo_largo = None
+        campo_largo = campo_invalido = None
         tipo, tipo_nuevo = resolutor.resolver(registro.get("tipo_dispositivo"))
         if tipo:
             registro["tipo_dispositivo"] = tipo
@@ -348,6 +371,8 @@ def _parsear_excel_activos(archivo):
             estado = "error_tipo_largo"
         elif campo_largo := _campo_largo(registro):
             estado = "error_campo_largo"
+        elif campo_invalido := _campo_invalido(registro):
+            estado = "error_campo_invalido"
         else:
             estado = "ok"
 
@@ -358,6 +383,8 @@ def _parsear_excel_activos(archivo):
             "tipo_nuevo": tipo_nuevo,
             "campo_largo": campo_largo[0] if campo_largo else "",
             "largo_max": campo_largo[1] if campo_largo else None,
+            "campo_invalido": campo_invalido[0] if campo_invalido else "",
+            "motivo": campo_invalido[1] if campo_invalido else "",
             "preview": {
                 "tipo": _ver_tipo(tipo),
                 "marca": registro.get("marca", ""),
